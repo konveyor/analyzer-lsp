@@ -2,13 +2,15 @@ module github.com/konveyor/analyzer-lsp
 
 go 1.26.0
 
+toolchain go1.26.11
+
 require (
 	github.com/Microsoft/go-winio v0.6.2
 	github.com/PaesslerAG/gval v1.2.2
 	github.com/antchfx/jsonquery v1.3.0
 	github.com/antchfx/xmlquery v1.4.5-0.20250930041715-a4181c99a362
 	github.com/bombsimon/logrusr/v3 v3.1.0
-	github.com/dlclark/regexp2 v1.11.4
+	github.com/dlclark/regexp2 v1.12.0
 	github.com/go-logr/logr v1.4.4
 	github.com/golang-jwt/jwt/v5 v5.2.2
 	github.com/jhump/protoreflect v1.16.0
@@ -21,7 +23,7 @@ require (
 	go.lsp.dev/uri v0.3.0
 	go.opentelemetry.io/otel/trace v1.46.0
 	golang.org/x/oauth2 v0.36.0
-	golang.org/x/sync v0.24.0
+	golang.org/x/sync v0.25.0
 	google.golang.org/grpc v1.83.2
 	google.golang.org/protobuf v1.36.11
 	gopkg.in/yaml.v2 v2.4.0
@@ -53,9 +55,9 @@ require (
 	go.opentelemetry.io/otel v1.46.0
 	go.opentelemetry.io/otel/exporters/jaeger v1.17.0
 	go.opentelemetry.io/otel/sdk v1.46.0
-	golang.org/x/net v0.62.0
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0
+	golang.org/x/net v0.63.0
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0
 )
 
 replace github.com/spf13/cobra v1.3.0 => github.com/spf13/cobra v1.9.1
