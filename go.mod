@@ -8,7 +8,7 @@ require (
 	github.com/antchfx/jsonquery v1.3.0
 	github.com/antchfx/xmlquery v1.4.5-0.20250930041715-a4181c99a362
 	github.com/bombsimon/logrusr/v3 v3.1.0
-	github.com/dlclark/regexp2 v1.11.4
+	github.com/dlclark/regexp2/v2 v2.3.0
 	github.com/go-logr/logr v1.4.3
 	github.com/golang-jwt/jwt/v5 v5.2.2
 	github.com/jhump/protoreflect v1.16.0
