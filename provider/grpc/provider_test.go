@@ -8,9 +8,12 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"github.com/konveyor/analyzer-lsp/progress"
 	"github.com/konveyor/analyzer-lsp/provider"
+	pb "github.com/konveyor/analyzer-lsp/provider/internal/grpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/reflection"
 	reflectionpb "google.golang.org/grpc/reflection/grpc_reflection_v1"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -604,7 +607,7 @@ func TestCheckServicesRunningGivesUpOnSilentProvider(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := checkServicesRunning(conn, logr.Discard())
+		_, err := checkServicesRunning(conn, servicesCheckTimeout, logr.Discard())
 		done <- err
 	}()
 	select {
@@ -657,7 +660,7 @@ func TestCheckServicesRunningReturnsOnceServicesAreListed(t *testing.T) {
 	defer func() { servicesCheckTimeout, servicesCheckInterval = oldTimeout, oldInterval }()
 
 	start := time.Now()
-	services, err := checkServicesRunning(conn, logr.Discard())
+	services, err := checkServicesRunning(conn, servicesCheckTimeout, logr.Discard())
 	if err != nil {
 		t.Fatalf("checkServicesRunning() error = %v", err)
 	}
@@ -666,5 +669,121 @@ func TestCheckServicesRunningReturnsOnceServicesAreListed(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("checkServicesRunning took %v after the services were listed, want it to return right away", elapsed)
+	}
+}
+
+// unusedAddress returns a local address that nothing is listening on.
+func unusedAddress(t *testing.T) string {
+	t.Helper()
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lis.Close()
+	return lis.Addr().String()
+}
+
+// setServicesCheck shortens the default wait for the duration of a test.
+func setServicesCheck(t *testing.T, timeout, interval time.Duration) {
+	t.Helper()
+	oldTimeout, oldInterval := servicesCheckTimeout, servicesCheckInterval
+	servicesCheckTimeout, servicesCheckInterval = timeout, interval
+	t.Cleanup(func() { servicesCheckTimeout, servicesCheckInterval = oldTimeout, oldInterval })
+}
+
+func newTestProgress(t *testing.T) *progress.Progress {
+	t.Helper()
+	p, err := progress.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestNewGRPCClientWaitsForLateProvider(t *testing.T) {
+	// The default would give up long before the provider is up.
+	setServicesCheck(t, 100*time.Millisecond, 10*time.Millisecond)
+	address := unusedAddress(t)
+
+	srv := grpc.NewServer()
+	pb.RegisterProviderServiceServer(srv, pb.UnimplementedProviderServiceServer{})
+	reflection.Register(srv)
+	defer srv.Stop()
+
+	// gRPC waits about 1s and then about 1.6s between its own connection
+	// attempts. Come up early in that second wait, so that the client only
+	// notices in time if it does not sit the wait out.
+	const delay = 1300 * time.Millisecond
+	listening := make(chan time.Time, 1)
+	listenErr := make(chan error, 1)
+	go func() {
+		time.Sleep(delay)
+		lis, err := net.Listen("tcp", address)
+		if err != nil {
+			listenErr <- err
+			return
+		}
+		listening <- time.Now()
+		_ = srv.Serve(lis)
+	}()
+
+	client, err := NewGRPCClient(provider.Config{
+		Name:                  "late",
+		Address:               address,
+		StartupTimeoutSeconds: 30,
+	}, logr.Discard(), newTestProgress(t))
+	returned := time.Now()
+	if err != nil {
+		t.Fatalf("NewGRPCClient() error = %v, want it to wait for the provider", err)
+	}
+	defer client.Stop()
+
+	select {
+	case err := <-listenErr:
+		t.Fatal(err)
+	case up := <-listening:
+		if lag := returned.Sub(up); lag > 500*time.Millisecond {
+			t.Fatalf("NewGRPCClient connected %v after the provider came up, want it to connect on the next check", lag)
+		}
+	}
+}
+
+func TestNewGRPCClientGivesUpOnDeadProvider(t *testing.T) {
+	tests := []struct {
+		name           string
+		startupTimeout int
+		want           time.Duration
+	}{
+		{name: "default timeout", startupTimeout: 0, want: 100 * time.Millisecond},
+		{name: "configured timeout", startupTimeout: 1, want: time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setServicesCheck(t, 100*time.Millisecond, 10*time.Millisecond)
+			config := provider.Config{
+				Name:                  "dead",
+				Address:               unusedAddress(t),
+				StartupTimeoutSeconds: tt.startupTimeout,
+			}
+			prog := newTestProgress(t)
+
+			start := time.Now()
+			done := make(chan error, 1)
+			go func() {
+				_, err := NewGRPCClient(config, logr.Discard(), prog)
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Fatal("expected an error from a provider that never comes up, got nil")
+				}
+				if elapsed := time.Since(start); elapsed < tt.want {
+					t.Fatalf("NewGRPCClient gave up after %v, want it to wait %v", elapsed, tt.want)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("NewGRPCClient did not return after its timeout")
+			}
+		})
 	}
 }

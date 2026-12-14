@@ -96,6 +96,12 @@ type Config struct {
 	InitConfig   []InitConfig `yaml:"initConfig,omitempty" json:"initConfig,omitempty"`
 	ContextLines int
 	LogLevel     *int `yaml:"logLevel,omitempty" json:"logLevel,omitempty"`
+
+	// StartupTimeoutSeconds is how long to wait for a gRPC provider to come up
+	// before giving up on it. 0 uses the default of 30 seconds. Raise it when the
+	// provider can start well after the analyzer, for example in a container whose
+	// image still has to be pulled.
+	StartupTimeoutSeconds int `yaml:"startupTimeoutSeconds,omitempty" json:"startupTimeoutSeconds,omitempty"`
 }
 
 type Proxy httpproxy.Config
@@ -203,6 +209,9 @@ func GetConfig(filepath string) ([]Config, error) {
 func ValidateAndDefaultConfigs(configs []Config) error {
 	for idx := range configs {
 		c := &configs[idx]
+		if c.StartupTimeoutSeconds < 0 {
+			return fmt.Errorf("provider %q: startupTimeoutSeconds must be non-negative, got: %d", c.Name, c.StartupTimeoutSeconds)
+		}
 		// default to system-wide proxy
 		if c.Proxy == nil {
 			c.Proxy = (*Proxy)(httpproxy.FromEnvironment())

@@ -181,7 +181,7 @@ func NewGRPCClient(config provider.Config, log logr.Logger, progress *progress.P
 	refCltCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	services, err := checkServicesRunning(conn, log)
+	services, err := checkServicesRunning(conn, startupTimeout(config), log)
 	if err != nil {
 		log.Error(err, "failed to check if services are running")
 		if conn != nil {
@@ -266,18 +266,26 @@ func NewGRPCClient(config provider.Config, log logr.Logger, progress *progress.P
 	}
 }
 
-// How long NewGRPCClient waits for a provider to list its services, and how
-// long it pauses between attempts.
+// How long NewGRPCClient waits for a provider to list its services when its
+// config does not say, and how long it pauses between attempts.
 var (
 	servicesCheckTimeout  = 30 * time.Second
 	servicesCheckInterval = 3 * time.Second
 )
 
+// startupTimeout returns how long to wait for the provider to come up.
+func startupTimeout(config provider.Config) time.Duration {
+	if config.StartupTimeoutSeconds > 0 {
+		return time.Duration(config.StartupTimeoutSeconds) * time.Second
+	}
+	return servicesCheckTimeout
+}
+
 // checkServicesRunning lists the services the provider serves through gRPC
 // reflection. The reflection client shares the overall timeout, so a provider
 // that accepts the stream but never answers cannot block the wait.
-func checkServicesRunning(conn grpc.ClientConnInterface, log logr.Logger) ([]string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), servicesCheckTimeout)
+func checkServicesRunning(conn *grpc.ClientConn, timeout time.Duration, log logr.Logger) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	refClt := reflectClient.NewClientAuto(ctx, conn)
 	// Reset drains the stream before it cancels it, so cancel first. Otherwise a
 	// provider that keeps the stream open after answering holds us until the
@@ -286,7 +294,17 @@ func checkServicesRunning(conn grpc.ClientConnInterface, log logr.Logger) ([]str
 		cancel()
 		refClt.Reset()
 	}()
-	return waitForServices(refClt.ListServices, servicesCheckTimeout, servicesCheckInterval, log)
+	list := func() ([]string, error) {
+		services, err := refClt.ListServices()
+		if err != nil {
+			// gRPC waits longer after every failed connection, up to two minutes.
+			// Start over each time, so that a provider that comes up late is
+			// noticed on the next check and not after the timeout.
+			conn.ResetConnectBackoff()
+		}
+		return services, err
+	}
+	return waitForServices(list, timeout, servicesCheckInterval, log)
 }
 
 // waitForServices calls list until it returns at least one service, and gives
@@ -306,7 +324,7 @@ func waitForServices(list func() ([]string, error), timeout, interval time.Durat
 		select {
 		case <-deadline.C:
 			wait.Stop()
-			return nil, fmt.Errorf("no services found")
+			return nil, fmt.Errorf("no services found after %s", timeout)
 		case <-wait.C:
 		}
 	}
