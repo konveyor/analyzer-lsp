@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dlclark/regexp2/v2"
 	"github.com/go-logr/logr"
 	"github.com/go-logr/logr/testr"
 	"github.com/konveyor/analyzer-lsp/engine"
@@ -1275,6 +1276,26 @@ func Test_builtinServiceClient_performFileContentSearch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFindRegexp2MatchesAfterMultibyteText(t *testing.T) {
+	const content = "ééé\nmatch"
+	regex, err := regexp2.Compile(`(?<=\n)match`, regexp2.Multiline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spans, err := findRegexp2Matches(content, regex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := buildFileSearchResults("sample.txt", []byte(content), spans)
+	if len(results) != 1 {
+		t.Fatalf("got %d matches, want 1", len(results))
+	}
+	position := results[0].positionParams.Position
+	if position.Line != 2 || position.Character != 0 {
+		t.Errorf("got position %+v, want line 2, character 0", position)
 	}
 }
 
