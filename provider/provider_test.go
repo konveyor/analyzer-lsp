@@ -3,6 +3,8 @@ package provider
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -593,6 +595,41 @@ func Test_GetConfigs(t *testing.T) {
 				fmt.Printf("\\n%#v", pc.ProviderSpecificConfig)
 				fmt.Printf("\\n%#v\\n", tc.expectedProviderSpecificConfig)
 				t.Fatalf("Got config is different than expected config")
+			}
+		})
+	}
+}
+
+func TestGetConfigStartupTimeout(t *testing.T) {
+	tests := []struct {
+		name      string
+		content   string
+		want      int
+		shouldErr bool
+	}{
+		{name: "json", content: `[{"name": "java", "address": "localhost:8000", "startupTimeoutSeconds": 600}]`, want: 600},
+		{name: "yaml", content: "- name: java\n  address: localhost:8000\n  startupTimeoutSeconds: 600\n", want: 600},
+		{name: "unset", content: `[{"name": "java", "address": "localhost:8000"}]`, want: 0},
+		{name: "negative", content: `[{"name": "java", "address": "localhost:8000", "startupTimeoutSeconds": -1}]`, shouldErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "provider_settings")
+			if err := os.WriteFile(file, []byte(tt.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			configs, err := GetConfig(file)
+			if tt.shouldErr {
+				if err == nil {
+					t.Fatal("expected an error, got nil")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("GetConfig() error = %v", err)
+			}
+			if got := configs[0].StartupTimeoutSeconds; got != tt.want {
+				t.Fatalf("StartupTimeoutSeconds = %d, want %d", got, tt.want)
 			}
 		})
 	}

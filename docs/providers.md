@@ -11,6 +11,7 @@ Provider configuration fields are:
 * `name`: Name of the provider.
 * `binaryPath`: Path to binary used to initiate a gRPC provider.
 * `address`: Remote address of an already running gRPC provider.
+* `startupTimeoutSeconds`: How long to wait for a gRPC provider to come up before giving up on it, in seconds. Defaults to 30. Raise it when the provider can start well after the analyzer, for example in a container whose image still has to be pulled. Providers are contacted one after another, so each one that never comes up adds its own wait.
 * `proxyConfig`: HTTP / HTTPS proxy to use. 
   * `httpproxy`: HTTP proxy string in format `<proto>://<user>@<password>:<host>:<port>`.
   * `httpsproxy`: HTTPS proxy string in format `<proto>://<user>@<password>:<host>:<port>`.
