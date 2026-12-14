@@ -19,7 +19,7 @@ import (
 	"github.com/antchfx/jsonquery"
 	"github.com/antchfx/xmlquery"
 	"github.com/antchfx/xpath"
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 	"github.com/go-logr/logr"
 	"github.com/konveyor/analyzer-lsp/engine"
 	"github.com/konveyor/analyzer-lsp/lsp/protocol"
@@ -274,9 +274,10 @@ func findRegexp2Matches(content string, regex *regexp2.Regexp) ([]matchSpan, err
 	}
 	var spans []matchSpan
 	for match != nil {
+		start, length := match.ByteRange()
 		spans = append(spans, matchSpan{
-			start: match.Index,
-			end:   match.Index + match.Length,
+			start: start,
+			end:   start + length,
 			text:  match.String(),
 		})
 		match, err = regex.FindNextMatch(match)
@@ -1477,7 +1478,7 @@ func (b *builtinServiceClient) processFileWindows(path string, regex *regexp2.Re
 					},
 					Position: protocol.Position{
 						Line:      lineNumber,
-						Character: uint32(match.Index),
+						Character: uint32(match.RuneIndex),
 					},
 				},
 				match: match.String(),
